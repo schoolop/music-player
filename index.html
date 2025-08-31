@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Unified Music Player — SoundCloud / YouTube / Spotify</title>
+  <style>
+    :root {
+      --bg:#0f1724; --card:#0b1220; --accent:#7c3aed; --muted:#94a3b8; --text:#f8fafc;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;color:var(--text);background:var(--bg);overflow:hidden}
+    body{display:flex;align-items:center;justify-content:center;padding:28px;overflow:hidden}
+
+    .card{
+      width:1000px;max-width:95%;background:rgba(255,255,255,0.05);
+      border-radius:20px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,0.6);
+      backdrop-filter: blur(18px);
+      animation: fadeIn 1.2s ease;
+    }
+
+    h1{
+      margin:0 0 16px;font-size:28px;text-align:center;
+      background:linear-gradient(90deg,var(--accent),#4f46e5);
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+      animation: textGlow 3s ease-in-out infinite alternate;
+    }
+
+    .sources{display:flex;gap:12px;margin-bottom:16px;justify-content:center}
+    .sources button{
+      flex:1;padding:12px;border-radius:12px;border:0;
+      background:#061023;color:#cbd5e1;cursor:pointer;
+      transition:transform 0.2s, background 0.4s;
+    }
+    .sources button:hover{transform:translateY(-2px);background:#1e293b}
+    .sources button.active{background:var(--accent);color:white;box-shadow:0 0 16px var(--accent)}
+
+    .player-row{display:flex;gap:12px;justify-content:center}
+    .iframe-wrap{flex:1;background:#061022;border-radius:14px;padding:12px;min-height:320px;display:flex;align-items:center;justify-content:center;animation: float 5s ease-in-out infinite}
+    iframe{width:100%;height:320px;border:0;border-radius:10px;}
+
+    .controls{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap;justify-content:center}
+    .big{padding:12px 16px;border-radius:12px;border:0;background:var(--accent);color:white;cursor:pointer;transition:0.3s}
+    .big:hover{transform:scale(1.05);box-shadow:0 0 14px var(--accent)}
+
+    .small{padding:10px;border-radius:10px;border:0;background:#0b1220;color:#cbd5e1;transition:0.3s}
+    .small:hover{background:#1e293b;color:white;}
+
+    .info{color:var(--muted);font-size:15px;margin-top:12px;text-align:center}
+    footer{font-size:13px;color:var(--muted);margin-top:14px;text-align:center}
+
+    input[type="range"]{accent-color:var(--accent)}
+
+    #input-url{flex:1;padding:10px;border-radius:10px;border:0;background:#071226;color:#e6eef8;transition:0.3s;min-width:250px}
+    #input-url:focus{outline:none;box-shadow:0 0 8px var(--accent)}
+
+    @keyframes fadeIn {from{opacity:0;transform:translateY(20px);}to{opacity:1;transform:translateY(0)}}
+    @keyframes float {0%{transform:translateY(0);}50%{transform:translateY(-8px);}100%{transform:translateY(0)}}
+    @keyframes textGlow {from{text-shadow:0 0 8px var(--accent);}to{text-shadow:0 0 20px var(--accent)}}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🎵 Unified Music Player</h1>
+
+    <div class="sources" role="tablist">
+      <button id="btn-soundcloud" class="active">SoundCloud</button>
+      <button id="btn-youtube">YouTube</button>
+      <button id="btn-spotify">Spotify</button>
+    </div>
+
+    <div class="player-row">
+      <div class="iframe-wrap" id="player-area">
+        <iframe id="sc-widget" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/293" allow="autoplay"></iframe>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="big" id="play-pause">▶ Play / ⏸ Pause</button>
+      <button class="small" id="stop">⏹ Stop</button>
+      <label class="small"><span>🔊</span>
+        <input type="range" id="volume" min="0" max="100" value="50">
+      </label>
+      <input id="input-url" placeholder="Paste SoundCloud / YouTube / Spotify URL">
+      <button id="load" class="small">Load ➜</button>
+    </div>
+
+    <div class="info" id="now-info">Now: SoundCloud example track (choose a source or paste a link)</div>
+
+    <footer>
+      Spotify embeds show album/track/playlist players but require Spotify SDK + OAuth for full control. YouTube & SoundCloud are fully interactive here.
+    </footer>
+  </div>
+
+  <script>
+    const btnSC = document.getElementById('btn-soundcloud');
+    const btnYT = document.getElementById('btn-youtube');
+    const btnSP = document.getElementById('btn-spotify');
+    const playerArea = document.getElementById('player-area');
+    const playPause = document.getElementById('play-pause');
+    const stopBtn = document.getElementById('stop');
+    const volume = document.getElementById('volume');
+    const loadBtn = document.getElementById('load');
+    const inputUrl = document.getElementById('input-url');
+    const nowInfo = document.getElementById('now-info');
+
+    let current = 'soundcloud';
+    let scWidget = null;
+    let ytPlayer = null;
+
+    function setActive(btn){[btnSC,btnYT,btnSP].forEach(b=>b.classList.remove('active'));btn.classList.add('active')}
+
+    function initSoundCloud(){
+      playerArea.innerHTML = '<iframe id="sc-widget" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/293&auto_play=false" allow="autoplay"></iframe>';
+      const scIframe = document.getElementById('sc-widget');
+      if(!window.SC){
+        const s = document.createElement('script');
+        s.src = 'https://w.soundcloud.com/player/api.js';
+        s.onload = ()=>{ scWidget = SC.Widget(scIframe); };
+        document.body.appendChild(s);
+      } else {
+        scWidget = SC.Widget(scIframe);
+      }
+    }
+
+    function initYouTube(videoId){
+      playerArea.innerHTML = '<div id="yt-player"></div>';
+      if(!window.YT){
+        const s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        document.body.appendChild(s);
+      }
+      window.onYouTubeIframeAPIReady = function(){
+        ytPlayer = new YT.Player('yt-player', {
+          height: '320', width: '100%', videoId: videoId,
+          playerVars: {rel:0,showinfo:0},
+        });
+      }
+      if(window.YT && YT.Player){
+        ytPlayer = new YT.Player('yt-player', {height:'320',width:'100%',videoId:videoId,playerVars:{rel:0,showinfo:0}});
+      }
+    }
+
+    function initSpotify(spotifyUrl){
+      playerArea.innerHTML = `<iframe src="https://open.spotify.com/embed${spotifyUrl.replace('https://open.spotify.com','')}" width="100%" height="320" frameborder="0" allowtransparency="true" allow="encrypted-media"></iframe>`;
+    }
+
+    btnSC.addEventListener('click', ()=>{current='soundcloud';setActive(btnSC); initSoundCloud(); nowInfo.textContent='Now: SoundCloud';});
+    btnYT.addEventListener('click', ()=>{current='youtube';setActive(btnYT); initYouTube('dQw4w9WgXcQ'); nowInfo.textContent='Now: YouTube (example)';});
+    btnSP.addEventListener('click', ()=>{current='spotify';setActive(btnSP); initSpotify('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'); nowInfo.textContent='Now: Spotify (example playlist)';});
+
+    playPause.addEventListener('click', ()=>{
+      if(current==='soundcloud' && scWidget){ scWidget.isPaused(paused=>{ if(paused){ scWidget.play(); } else { scWidget.pause(); }});
+      } else if(current==='youtube' && ytPlayer){ const state = ytPlayer.getPlayerState(); if(state!==1){ ytPlayer.playVideo(); } else { ytPlayer.pauseVideo(); }} else { alert('Spotify embeds cannot be controlled externally.') }
+    });
+
+    stopBtn.addEventListener('click', ()=>{
+      if(current==='soundcloud' && scWidget){ scWidget.pause(); scWidget.seekTo(0);
+      } else if(current==='youtube' && ytPlayer){ ytPlayer.stopVideo(); }
+    });
+
+    volume.addEventListener('input', ()=>{
+      const v = Number(volume.value);
+      if(current==='soundcloud' && scWidget){ scWidget.setVolume(v); }
+      if(current==='youtube' && ytPlayer){ ytPlayer.setVolume(v); }
+    });
+
+    loadBtn.addEventListener('click', ()=>{
+      const url = inputUrl.value.trim();
+      if(!url) return alert('Paste a URL');
+      if(url.includes('soundcloud.com')){
+        current='soundcloud';setActive(btnSC);
+        playerArea.innerHTML = `<iframe id="sc-widget" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&auto_play=false" allow="autoplay"></iframe>`;
+        const s = document.createElement('script'); s.src='https://w.soundcloud.com/player/api.js'; document.body.appendChild(s);
+        s.onload = ()=>{ scWidget = SC.Widget(document.getElementById('sc-widget')); nowInfo.textContent='Now: SoundCloud — ' + url }
+      } else if(url.includes('youtube.com')||url.includes('youtu.be')){
+        current='youtube';setActive(btnYT);
+        const vid = (url.match(/[?&]v=([^&]+)/) || url.match(/youtu\.be\/([^?&]+)/) || [null,'dQw4w9WgXcQ'])[1];
+        initYouTube(vid);
+        nowInfo.textContent='Now: YouTube — ' + url;
+      } else if(url.includes('spotify.com')){
+        current='spotify';setActive(btnSP);
+        initSpotify(url);
+        nowInfo.textContent='Now: Spotify — ' + url;
+      } else {
+        alert('URL not recognized. Use SoundCloud, YouTube or Spotify links.');
+      }
+    });
+
+    initSoundCloud();
+  </script>
+</body>
+</html>
